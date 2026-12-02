@@ -5,10 +5,16 @@
 import axios from 'axios'
 import toast from 'react-hot-toast'
 
-// In production (Vercel), VITE_API_URL is set to the MonsterASP backend URL.
-// In development (local), falls back to relative /api which Vite proxies to localhost:5000.
+// In production (Vercel), vercel.json proxies /api/* to the MonsterASP backend over HTTPS.
+// In development (local), Vite proxies /api/* to http://localhost:5000.
+const envApiUrl = import.meta.env.VITE_API_URL
+const baseURL =
+  import.meta.env.PROD && envApiUrl?.startsWith('http://')
+    ? '/api'
+    : (envApiUrl || '/api')
+
 const client = axios.create({
-  baseURL: import.meta.env.VITE_API_URL ?? '/api',
+  baseURL,
   headers: { 'Content-Type': 'application/json' },
 })
 
