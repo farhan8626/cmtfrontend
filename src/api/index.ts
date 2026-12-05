@@ -8,7 +8,8 @@ import type {
   ProductDto, CreateProductRequest, UpdateProductRequest, StockInRequest,
   RepairServiceDto, CreateRepairServiceRequest, UpdateRepairServiceRequest,
   TicketSummaryDto, TicketDto, CreateTicketRequest, UpdateTicketRequest,
-  InvoiceSummaryDto, InvoiceDto, CreateInvoiceRequest, CreateInvoiceResult, UpdatePaymentRequest,
+  InvoiceSummaryDto, InvoiceDto, CreateInvoiceRequest, CreateInvoiceResult, UpdatePaymentRequest, RecordInvoicePaymentRequest,
+  CreditLedgerListResponse, CreditLedgerDetailDto, CreateCreditLedgerRequest, RecordCreditPaymentRequest,
   DashboardSummaryDto, ApiResponse,
 } from '../types'
 
@@ -75,8 +76,23 @@ export const invoicesApi = {
   getById:       (id: number)                           => client.get<ApiResponse<InvoiceDto>>(`/invoices/${id}`).then(data),
   create:        (body: CreateInvoiceRequest)           => client.post<ApiResponse<CreateInvoiceResult>>('/invoices', body).then(data),
   updatePayment: (id: number, body: UpdatePaymentRequest) => client.patch<ApiResponse<null>>(`/invoices/${id}/payment`, body),
+  recordPayment: (id: number, body: RecordInvoicePaymentRequest) => client.post<ApiResponse<null>>(`/invoices/${id}/payments`, body),
   getPdfUrl:     (id: number)                           => `/api/invoices/${id}/pdf`,
   sendEmail:     (id: number)                           => client.post<ApiResponse<null>>(`/invoices/${id}/email`),
+}
+
+// ── Borrow & Lend (Credit Ledger) ─────────────────────────────
+export const creditsApi = {
+  getAll: (params?: { entryType?: string; status?: string; customerId?: number; search?: string }) =>
+    client.get<ApiResponse<CreditLedgerListResponse>>('/credits', { params }).then(data),
+  getById: (id: number) =>
+    client.get<ApiResponse<CreditLedgerDetailDto>>(`/credits/${id}`).then(data),
+  create: (body: CreateCreditLedgerRequest) =>
+    client.post<ApiResponse<CreditLedgerDetailDto>>('/credits', body).then(data),
+  recordPayment: (id: number, body: RecordCreditPaymentRequest) =>
+    client.post<ApiResponse<CreditLedgerDetailDto>>(`/credits/${id}/payments`, body).then(data),
+  remove: (id: number) =>
+    client.delete<ApiResponse<null>>(`/credits/${id}`),
 }
 
 // ── Dashboard ─────────────────────────────────────────────────

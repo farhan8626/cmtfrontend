@@ -3,17 +3,26 @@
 //  Admin-only Repair Services management (base charges in ₹)
 // ============================================================
 import { useEffect, useState, useCallback } from 'react'
-import { servicesApi } from '../../api'
-import type { RepairServiceDto, CreateRepairServiceRequest, UpdateRepairServiceRequest } from '../../types'
-import { formatINR } from '../../utils/format'
-import { Modal } from '../../components/common/Modal'
-import { PageLoader, Spinner } from '../../components/common/Spinner'
-import { EmptyState } from '../../components/common/EmptyState'
 import { useForm } from 'react-hook-form'
 import toast from 'react-hot-toast'
-import { PlusIcon, MagnifyingGlassIcon, WrenchScrewdriverIcon } from '@heroicons/react/24/outline'
+import { Plus, Search, Wrench, Pencil } from 'lucide-react'
+import { servicesApi } from '../../api'
+import type {
+  RepairServiceDto,
+  CreateRepairServiceRequest,
+  UpdateRepairServiceRequest,
+} from '../../types'
+import { formatINR } from '../../utils/format'
+import {
+  Card,
+  Button,
+  Badge,
+  Drawer,
+  SkeletonTable,
+} from '../../components/ui'
+import { EmptyState } from '../../components/common/EmptyState'
 
-function ServiceModal({
+function ServiceDrawer({
   service,
   open,
   onClose,
@@ -26,10 +35,16 @@ function ServiceModal({
 }) {
   const isEdit = !!service
   type FormData = CreateRepairServiceRequest & { isActive?: boolean }
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<FormData>()
-  const [loading, setLoading] = useState(false)
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<FormData>()
+  const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
+    if (!open) return
     if (service) {
       reset({
         serviceName: service.serviceName,
@@ -45,23 +60,23 @@ function ServiceModal({
         isActive: true,
       })
     }
-  }, [service, reset])
+  }, [service, open, reset])
 
   const onSubmit = async (data: FormData) => {
-    setLoading(true)
+    setSubmitting(true)
     try {
       if (isEdit && service) {
         await servicesApi.update(service.id, {
-          serviceName: data.serviceName,
-          description: data.description,
+          serviceName: data.serviceName.trim(),
+          description: data.description?.trim() || undefined,
           baseCharge: data.baseCharge,
           isActive: data.isActive ?? true,
         } as UpdateRepairServiceRequest)
         toast.success('Service updated.')
       } else {
         await servicesApi.create({
-          serviceName: data.serviceName,
-          description: data.description,
+          serviceName: data.serviceName.trim(),
+          description: data.description?.trim() || undefined,
           baseCharge: data.baseCharge,
         })
         toast.success('Repair service created.')
@@ -71,69 +86,86 @@ function ServiceModal({
     } catch (e: any) {
       toast.error(e?.response?.data?.message ?? 'Operation failed.')
     } finally {
-      setLoading(false)
+      setSubmitting(false)
     }
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={isEdit ? 'Edit Repair Service' : 'Add Repair Service'} size="md">
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+    <Drawer
+      open={open}
+      onClose={onClose}
+      title={isEdit ? 'Edit Repair Service' : 'Add Repair Service'}
+      subtitle="Configure standard labor & repair base charges (₹)"
+      size="md"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form="service-drawer-form" loading={submitting}>
+            {isEdit ? 'Save Changes' : 'Create Service'}
+          </Button>
+        </>
+      }
+    >
+      <form id="service-drawer-form" onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Service Name *</label>
+          <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+            Service Name *
+          </label>
           <input
             className="input"
-            placeholder="e.g. Motor Rewinding (1HP), Armature Turning"
+            placeholder="e.g. Motor Rewinding (1HP)"
             {...register('serviceName', { required: 'Service name is required' })}
           />
-          {errors.serviceName && <p className="text-xs text-red-500 mt-1">{errors.serviceName.message}</p>}
+          {errors.serviceName && (
+            <p className="mt-1 text-xs text-rose-600">{errors.serviceName.message}</p>
+          )}
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Base Charge (₹) *</label>
+          <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+            Base Charge (₹) *
+          </label>
           <input
             type="number"
             step="0.01"
             min={0}
-            className="input"
-            {...register('baseCharge', { required: 'Base charge required', valueAsNumber: true })}
+            className="input tabular-nums"
+            {...register('baseCharge', {
+              required: 'Base charge required',
+              valueAsNumber: true,
+            })}
           />
-          {errors.baseCharge && <p className="text-xs text-red-500 mt-1">{errors.baseCharge.message}</p>}
+          {errors.baseCharge && (
+            <p className="mt-1 text-xs text-rose-600">{errors.baseCharge.message}</p>
+          )}
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+          <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+            Description
+          </label>
           <textarea
             rows={3}
             className="input resize-none"
-            placeholder="Details of what this repair work includes…"
+            placeholder="Details of what this repair service includes..."
             {...register('description')}
           />
         </div>
 
         {isEdit && (
-          <div className="flex items-center gap-2 pt-1">
+          <label className="flex items-center gap-2.5 pt-1 text-sm font-medium text-slate-700 cursor-pointer">
             <input
               type="checkbox"
-              id="isActive"
-              className="h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500"
+              className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
               {...register('isActive')}
             />
-            <label htmlFor="isActive" className="text-sm font-medium text-gray-700 select-none">
-              Active Service (available in billing & repair tickets)
-            </label>
-          </div>
+            Active service (available in billing catalog)
+          </label>
         )}
-
-        <div className="flex justify-end gap-2 pt-3 border-t">
-          <button type="button" onClick={onClose} className="btn-secondary">
-            Cancel
-          </button>
-          <button type="submit" disabled={loading} className="btn-primary">
-            {loading ? <Spinner size="sm" /> : isEdit ? 'Save Changes' : 'Create Service'}
-          </button>
-        </div>
       </form>
-    </Modal>
+    </Drawer>
   )
 }
 
@@ -147,7 +179,8 @@ export default function ServicesPage() {
 
   const load = useCallback(() => {
     setLoading(true)
-    servicesApi.getAll(showActiveOnly)
+    servicesApi
+      .getAll(showActiveOnly)
       .then(setServices)
       .catch(() => toast.error('Failed to load repair services.'))
       .finally(() => setLoading(false))
@@ -157,114 +190,118 @@ export default function ServicesPage() {
     load()
   }, [load])
 
-  const filtered = services.filter((s) =>
-    s.serviceName.toLowerCase().includes(search.toLowerCase()) ||
-    (s.description && s.description.toLowerCase().includes(search.toLowerCase()))
+  const filtered = services.filter(
+    s =>
+      s.serviceName.toLowerCase().includes(search.toLowerCase()) ||
+      (s.description && s.description.toLowerCase().includes(search.toLowerCase()))
   )
 
   return (
     <div className="space-y-5">
-      {/* Page Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900">Repair Services</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Manage standard labor charges and electrical repair service offerings</p>
-        </div>
-        <button
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p className="text-sm text-slate-500">
+          Manage standard labor charges and electrical repair services.
+        </p>
+        <Button
+          variant="primary"
           onClick={() => {
             setEditService(null)
             setShowModal(true)
           }}
-          className="btn-primary"
+          leftIcon={<Plus className="h-4 w-4" />}
         >
-          <PlusIcon className="h-4 w-4" /> Add Service
-        </button>
+          Add Service
+        </Button>
       </div>
 
-      {/* Filter and Search */}
-      <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative max-w-sm flex-1">
-          <MagnifyingGlassIcon className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             className="input pl-9"
-            placeholder="Search service name or description…"
+            placeholder="Search service name or description..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={e => setSearch(e.target.value)}
           />
         </div>
 
-        <label className="flex items-center gap-2 text-xs font-medium text-gray-600 select-none cursor-pointer">
+        <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 select-none cursor-pointer">
           <input
             type="checkbox"
             checked={showActiveOnly}
-            onChange={(e) => setShowActiveOnly(e.target.checked)}
-            className="h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500"
+            onChange={e => setShowActiveOnly(e.target.checked)}
+            className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
           />
           Show Active Only
         </label>
       </div>
 
-      {/* Services Table */}
-      <div className="card overflow-hidden p-0">
-        {loading ? (
-          <PageLoader />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-gray-50 border-b">
-                <tr>
-                  {['Service Name', 'Description', 'Base Charge (₹)', 'Status', 'Actions'].map((h) => (
-                    <th key={h} className="table-th">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {filtered.map((s) => (
-                  <tr key={s.id} className="hover:bg-gray-50">
-                    <td className="table-td">
-                      <div className="flex items-center gap-2">
-                        <div className="p-1.5 rounded-lg bg-blue-50 text-brand-700">
-                          <WrenchScrewdriverIcon className="h-4 w-4" />
-                        </div>
-                        <span className="font-semibold text-gray-900">{s.serviceName}</span>
-                      </div>
-                    </td>
-                    <td className="table-td text-gray-500 max-w-md truncate">
-                      {s.description || '—'}
-                    </td>
-                    <td className="table-td font-bold text-gray-900">
-                      {formatINR(s.baseCharge)}
-                    </td>
-                    <td className="table-td">
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                          s.isActive ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'
-                        }`}
-                      >
-                        {s.isActive ? 'Active' : 'Inactive'}
-                      </span>
-                    </td>
-                    <td className="table-td">
-                      <button
-                        onClick={() => {
-                          setEditService(s)
-                          setShowModal(true)
-                        }}
-                        className="text-xs text-brand-700 hover:underline font-medium"
-                      >
-                        Edit
-                      </button>
-                    </td>
+      {loading ? (
+        <SkeletonTable rows={5} cols={5} />
+      ) : (
+        <Card className="overflow-hidden">
+          {filtered.length === 0 ? (
+            <EmptyState
+              icon={<Wrench className="h-6 w-6" />}
+              message="No repair services found."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr>
+                    <th className="table-th">Service Name</th>
+                    <th className="table-th">Description</th>
+                    <th className="table-th text-right">Base Charge (₹)</th>
+                    <th className="table-th">Status</th>
+                    <th className="table-th text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            {filtered.length === 0 && <EmptyState message="No repair services found." />}
-          </div>
-        )}
-      </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filtered.map(s => (
+                    <tr key={s.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="table-td">
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-600 shrink-0">
+                            <Wrench className="h-3.5 w-3.5" />
+                          </div>
+                          <span className="font-semibold text-slate-900">{s.serviceName}</span>
+                        </div>
+                      </td>
+                      <td className="table-td text-slate-500 max-w-md truncate">
+                        {s.description || '—'}
+                      </td>
+                      <td className="table-td text-right font-semibold text-slate-900 tabular-nums">
+                        {formatINR(s.baseCharge)}
+                      </td>
+                      <td className="table-td">
+                        <Badge variant={s.isActive ? 'success' : 'neutral'} dot>
+                          {s.isActive ? 'Active' : 'Inactive'}
+                        </Badge>
+                      </td>
+                      <td className="table-td text-right">
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={() => {
+                            setEditService(s)
+                            setShowModal(true)
+                          }}
+                          leftIcon={<Pencil className="h-3.5 w-3.5" />}
+                        >
+                          Edit
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
 
-      <ServiceModal
+      <ServiceDrawer
         service={editService}
         open={showModal}
         onClose={() => setShowModal(false)}

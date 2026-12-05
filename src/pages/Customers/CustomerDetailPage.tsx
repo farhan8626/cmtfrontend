@@ -1,27 +1,54 @@
 // ============================================================
 //  src/pages/Customers/CustomerDetailPage.tsx
-//  Customer profile, stats, invoice history, and repair tickets
+//  Customer profile, KPIs, tabbed invoice & ticket history
+//  with 1-click Invoice Preview/Print & Convert to Bill
 // ============================================================
 import { useEffect, useState, useCallback } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { customersApi, ticketsApi } from '../../api'
-import type { CustomerDetailDto, InvoiceSummaryDto, TicketSummaryDto, UpdateCustomerRequest, CreateTicketRequest } from '../../types'
-import { formatDate, formatINR, paymentBadgeClass, statusBadgeClass } from '../../utils/format'
-import { PageLoader, Spinner } from '../../components/common/Spinner'
-import { EmptyState } from '../../components/common/EmptyState'
-import { Modal } from '../../components/common/Modal'
 import { useForm } from 'react-hook-form'
 import toast from 'react-hot-toast'
 import {
-  ArrowLeftIcon, PhoneIcon, EnvelopeIcon, MapPinIcon,
-  DocumentTextIcon, WrenchScrewdriverIcon, CurrencyRupeeIcon,
-  PencilSquareIcon, PlusIcon,
-} from '@heroicons/react/24/outline'
+  ArrowLeft,
+  Phone,
+  Mail,
+  MapPin,
+  FileText,
+  Wrench,
+  IndianRupee,
+  Pencil,
+  Plus,
+  Eye,
+  Receipt,
+} from 'lucide-react'
+import { customersApi, ticketsApi } from '../../api'
+import type {
+  CustomerDetailDto,
+  InvoiceSummaryDto,
+  TicketSummaryDto,
+  UpdateCustomerRequest,
+  CreateTicketRequest,
+} from '../../types'
+import {
+  formatDate,
+  formatINR,
+  paymentBadgeVariant,
+  ticketBadgeVariant,
+} from '../../utils/format'
+import {
+  Card,
+  Badge,
+  Button,
+  Drawer,
+  Skeleton,
+} from '../../components/ui'
+import { EmptyState } from '../../components/common/EmptyState'
+import { InvoicePreviewModal } from '../../components/invoice/InvoicePreviewModal'
+import { RecordInvoicePaymentModal } from '../../components/invoice/RecordInvoicePaymentModal'
 
 export function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const customerId = parseInt(id ?? '0')
+  const customerId = parseInt(id ?? '0', 10)
 
   const [customer, setCustomer] = useState<CustomerDetailDto | null>(null)
   const [invoices, setInvoices] = useState<InvoiceSummaryDto[]>([])
@@ -29,9 +56,10 @@ export function CustomerDetailPage() {
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'invoices' | 'tickets'>('invoices')
 
-  // Modals
   const [showEditCustomer, setShowEditCustomer] = useState(false)
   const [showNewTicket, setShowNewTicket] = useState(false)
+  const [previewInvoiceId, setPreviewInvoiceId] = useState<number | null>(null)
+  const [payInvoice, setPayInvoice] = useState<InvoiceSummaryDto | null>(null)
 
   const loadData = useCallback(() => {
     if (!customerId) return
@@ -54,8 +82,11 @@ export function CustomerDetailPage() {
     loadData()
   }, [loadData])
 
-  // Customer Edit Form
-  const { register: regCustomer, handleSubmit: handleCustomerSubmit, reset: resetCustomer } = useForm<UpdateCustomerRequest>()
+  const {
+    register: regCustomer,
+    handleSubmit: handleCustomerSubmit,
+    reset: resetCustomer,
+  } = useForm<UpdateCustomerRequest>()
   const [savingCustomer, setSavingCustomer] = useState(false)
 
   useEffect(() => {
@@ -73,7 +104,12 @@ export function CustomerDetailPage() {
     if (!customer) return
     setSavingCustomer(true)
     try {
-      await customersApi.update(customer.id, data)
+      await customersApi.update(customer.id, {
+        fullName: data.fullName.trim(),
+        phone: data.phone.trim(),
+        email: data.email?.trim() || undefined,
+        address: data.address?.trim() || undefined,
+      })
       toast.success('Customer updated.')
       setShowEditCustomer(false)
       loadData()
@@ -84,8 +120,11 @@ export function CustomerDetailPage() {
     }
   }
 
-  // New Ticket Form for this customer
-  const { register: regTicket, handleSubmit: handleTicketSubmit, reset: resetTicket } = useForm<CreateTicketRequest>()
+  const {
+    register: regTicket,
+    handleSubmit: handleTicketSubmit,
+    reset: resetTicket,
+  } = useForm<CreateTicketRequest>()
   const [creatingTicket, setCreatingTicket] = useState(false)
 
   const onCreateTicket = async (data: CreateTicketRequest) => {
@@ -93,8 +132,15 @@ export function CustomerDetailPage() {
     setCreatingTicket(true)
     try {
       await ticketsApi.create({
-        ...data,
         customerId: customer.id,
+        deviceName: data.deviceName.trim(),
+        reportedIssue: data.reportedIssue.trim(),
+        estimatedCost:
+          typeof data.estimatedCost === 'number' && Number.isFinite(data.estimatedCost)
+            ? data.estimatedCost
+            : undefined,
+        expectedDeliveryDate: data.expectedDeliveryDate || undefined,
+        notes: data.notes?.trim() || undefined,
       })
       toast.success('Repair ticket created.')
       resetTicket({})
@@ -107,296 +153,475 @@ export function CustomerDetailPage() {
     }
   }
 
-  if (loading) return <PageLoader />
+  if (loading) {
+    return (
+      <div className="max-w-5xl mx-auto space-y-5">
+        <Skeleton className="h-12 w-64" />
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <Skeleton className="h-28 rounded-xl" />
+          <Skeleton className="h-28 rounded-xl" />
+          <Skeleton className="h-28 rounded-xl" />
+          <Skeleton className="h-28 rounded-xl" />
+        </div>
+        <Skeleton className="h-72 rounded-xl" />
+      </div>
+    )
+  }
+
   if (!customer) {
     return (
-      <div className="card text-center py-12 space-y-3">
-        <p className="text-gray-500">Customer not found.</p>
-        <Link to="/customers" className="btn-secondary text-xs">
-          <ArrowLeftIcon className="h-4 w-4" /> Back to Customers
+      <Card className="max-w-xl mx-auto p-10 text-center space-y-3">
+        <p className="text-sm text-slate-500">Customer not found.</p>
+        <Link to="/customers" className="btn-secondary inline-flex">
+          <ArrowLeft className="h-4 w-4" /> Back to Customers
         </Link>
-      </div>
+      </Card>
     )
   }
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      {/* Top Header */}
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <Link to="/customers" className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline mb-1">
-            <ArrowLeftIcon className="h-3.5 w-3.5" /> All Customers
+          <Link
+            to="/customers"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-blue-600 mb-1"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> All Customers
           </Link>
-          <h1 className="text-2xl font-bold text-gray-900">{customer.fullName}</h1>
-          <p className="text-xs text-gray-400 mt-0.5">
-            Customer since {formatDate(customer.createdAt)}
+          <h1 className="text-2xl font-bold text-slate-900">{customer.fullName}</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Customer since <span className="tabular-nums">{formatDate(customer.createdAt)}</span>
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => setShowEditCustomer(true)}
-            className="btn-secondary text-xs px-3 py-2"
+            leftIcon={<Pencil className="h-3.5 w-3.5" />}
           >
-            <PencilSquareIcon className="h-4 w-4" /> Edit Profile
-          </button>
-          <button
+            Edit Profile
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => setShowNewTicket(true)}
-            className="btn-secondary text-xs px-3 py-2 text-brand-700"
+            leftIcon={<Wrench className="h-3.5 w-3.5 text-sky-600" />}
           >
-            <WrenchScrewdriverIcon className="h-4 w-4" /> New Ticket
-          </button>
-          <button
+            New Ticket
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
             onClick={() => navigate('/billing')}
-            className="btn-primary text-xs px-3 py-2"
+            leftIcon={<Plus className="h-3.5 w-3.5" />}
           >
-            <PlusIcon className="h-4 w-4" /> Create Bill
-          </button>
+            Create Bill
+          </Button>
         </div>
       </div>
 
-      {/* Profile & KPI Summary */}
+      {/* Contact + KPI Summary */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="card md:col-span-1 space-y-3">
-          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Contact Info</h2>
-          <div className="space-y-2 text-sm">
-            <div className="flex items-center gap-2 text-gray-700">
-              <PhoneIcon className="h-4 w-4 text-gray-400 shrink-0" />
-              <span>{customer.phone}</span>
+        <Card className="p-4 space-y-2.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Contact Details
+          </p>
+          <div className="space-y-2 text-xs text-slate-700">
+            <div className="flex items-center gap-2">
+              <Phone className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+              <span className="font-medium tabular-nums">{customer.phone}</span>
             </div>
-            <div className="flex items-center gap-2 text-gray-700">
-              <EnvelopeIcon className="h-4 w-4 text-gray-400 shrink-0" />
-              <span className="truncate">{customer.email || 'No email provided'}</span>
+            <div className="flex items-center gap-2">
+              <Mail className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+              <span className="truncate">{customer.email || 'No email on file'}</span>
             </div>
-            <div className="flex items-start gap-2 text-gray-700">
-              <MapPinIcon className="h-4 w-4 text-gray-400 shrink-0 mt-0.5" />
-              <span className="text-xs leading-relaxed">{customer.address || 'No address provided'}</span>
+            <div className="flex items-start gap-2">
+              <MapPin className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5" />
+              <span className="leading-relaxed text-slate-500">
+                {customer.address || 'No address on file'}
+              </span>
             </div>
           </div>
-        </div>
+        </Card>
 
-        <div className="card flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-blue-50 flex items-center justify-center text-brand-600">
-            <DocumentTextIcon className="h-6 w-6" />
+        <Card className="p-5 flex items-center gap-4">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 text-blue-600">
+            <FileText className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-xs text-gray-500">Total Invoices</p>
-            <p className="text-2xl font-bold text-gray-900">{customer.totalInvoices}</p>
+            <p className="text-xs font-medium text-slate-500">Total Invoices</p>
+            <p className="text-2xl font-bold text-slate-900 tabular-nums">
+              {customer.totalInvoices}
+            </p>
           </div>
-        </div>
+        </Card>
 
-        <div className="card flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-green-50 flex items-center justify-center text-green-600">
-            <CurrencyRupeeIcon className="h-6 w-6" />
+        <Card className="p-5 flex items-center gap-4">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-600">
+            <IndianRupee className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-xs text-gray-500">Total Spent</p>
-            <p className="text-2xl font-bold text-gray-900">{formatINR(customer.totalSpent)}</p>
+            <p className="text-xs font-medium text-slate-500">Total Spent</p>
+            <p className="text-2xl font-bold text-slate-900 tabular-nums">
+              {formatINR(customer.totalSpent)}
+            </p>
+            {(customer.outstandingCredit ?? 0) > 0 && (
+              <Link
+                to="/credits"
+                className="mt-1 inline-block text-xs font-semibold text-rose-600 hover:underline tabular-nums"
+              >
+                Udhar Due: {formatINR(customer.outstandingCredit ?? 0)} →
+              </Link>
+            )}
           </div>
-        </div>
+        </Card>
 
-        <div className="card flex items-center gap-4">
-          <div className="h-12 w-12 rounded-xl bg-purple-50 flex items-center justify-center text-purple-600">
-            <WrenchScrewdriverIcon className="h-6 w-6" />
+        <Card className="p-5 flex items-center gap-4">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-sky-50 text-sky-600">
+            <Wrench className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-xs text-gray-500">Repair Tickets</p>
-            <p className="text-2xl font-bold text-gray-900">{customer.totalTickets}</p>
+            <p className="text-xs font-medium text-slate-500">Repair Tickets</p>
+            <p className="text-2xl font-bold text-slate-900 tabular-nums">
+              {customer.totalTickets}
+            </p>
           </div>
-        </div>
+        </Card>
       </div>
 
-      {/* Tabs */}
+      {/* History Tabs */}
       <div className="space-y-4">
-        <div className="flex border-b border-gray-200">
+        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-1">
           <button
+            type="button"
             onClick={() => setActiveTab('invoices')}
-            className={`py-2 px-4 text-sm font-medium border-b-2 transition ${
+            className={`rounded-md px-4 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
               activeTab === 'invoices'
-                ? 'border-brand-600 text-brand-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             Invoice History ({invoices.length})
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('tickets')}
-            className={`py-2 px-4 text-sm font-medium border-b-2 transition ${
+            className={`rounded-md px-4 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
               activeTab === 'tickets'
-                ? 'border-brand-600 text-brand-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             Repair Tickets ({tickets.length})
           </button>
         </div>
 
-        {/* Tab 1: Invoices */}
+        {/* Invoices Tab */}
         {activeTab === 'invoices' && (
-          <div className="card overflow-hidden p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-gray-50 border-b">
-                  <tr>
-                    {['Invoice #', 'Date', 'Ticket Ref', 'Payment', 'Method', 'Total (₹)', 'Action'].map((h) => (
-                      <th key={h} className="table-th">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50">
-                  {invoices.map((inv) => (
-                    <tr key={inv.id} className="hover:bg-gray-50">
-                      <td className="table-td font-semibold">
-                        <Link to={`/invoices/${inv.id}`} className="text-brand-700 hover:underline">
-                          {inv.invoiceNumber}
-                        </Link>
-                      </td>
-                      <td className="table-td">{formatDate(inv.invoiceDate)}</td>
-                      <td className="table-td text-gray-500">
-                        {inv.ticketNumber ? (
-                          <Link to={`/tickets/${inv.ticketId}`} className="text-brand-600 hover:underline">
-                            {inv.ticketNumber}
-                          </Link>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td className="table-td">
-                        <span className={paymentBadgeClass(inv.paymentStatus)}>{inv.paymentStatus}</span>
-                      </td>
-                      <td className="table-td text-gray-500">{inv.paymentMethod || '—'}</td>
-                      <td className="table-td font-bold">{formatINR(inv.grandTotal)}</td>
-                      <td className="table-td">
-                        <Link to={`/invoices/${inv.id}`} className="text-xs text-brand-700 hover:underline">
-                          View Bill →
-                        </Link>
-                      </td>
+          <Card className="overflow-hidden">
+            {invoices.length === 0 ? (
+              <EmptyState message="No invoices recorded for this customer." />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr>
+                      <th className="table-th">Invoice #</th>
+                      <th className="table-th">Date</th>
+                      <th className="table-th">Ticket Ref</th>
+                      <th className="table-th">Status</th>
+                      <th className="table-th">Method</th>
+                      <th className="table-th text-right">Total (₹)</th>
+                      <th className="table-th text-right">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-              {invoices.length === 0 && <EmptyState message="No invoices recorded for this customer." />}
-            </div>
-          </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {invoices.map(inv => (
+                      <tr key={inv.id} className="hover:bg-slate-50/70">
+                        <td className="table-td">
+                          <Link
+                            to={`/invoices/${inv.id}`}
+                            className="font-semibold text-blue-600 hover:underline tabular-nums"
+                          >
+                            {inv.invoiceNumber}
+                          </Link>
+                        </td>
+                        <td className="table-td text-slate-500 tabular-nums">
+                          {formatDate(inv.invoiceDate)}
+                        </td>
+                        <td className="table-td text-xs text-slate-500 tabular-nums">
+                          {inv.ticketNumber ? (
+                            <Link
+                              to={`/tickets/${inv.ticketId}`}
+                              className="text-sky-600 hover:underline font-medium"
+                            >
+                              {inv.ticketNumber}
+                            </Link>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="table-td">
+                          <Badge variant={paymentBadgeVariant(inv.paymentStatus)} dot>
+                            {inv.paymentStatus}
+                          </Badge>
+                        </td>
+                        <td className="table-td text-slate-600">{inv.paymentMethod || '—'}</td>
+                        <td className="table-td text-right font-semibold text-slate-900 tabular-nums">
+                          {formatINR(inv.grandTotal)}
+                          {inv.balanceDue > 0 && (
+                            <div className="text-[11px] font-medium text-rose-600">
+                              Due: {formatINR(inv.balanceDue)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="table-td text-right">
+                          <div className="inline-flex items-center gap-1">
+                            {inv.balanceDue > 0 && (
+                              <Button
+                                size="xs"
+                                variant="primary"
+                                onClick={() => setPayInvoice(inv)}
+                                leftIcon={<IndianRupee className="h-3 w-3" />}
+                              >
+                                Pay
+                              </Button>
+                            )}
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              onClick={() => setPreviewInvoiceId(inv.id)}
+                              leftIcon={<Eye className="h-3.5 w-3.5" />}
+                            >
+                              Preview / Print
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
         )}
 
-        {/* Tab 2: Tickets */}
+        {/* Tickets Tab */}
         {activeTab === 'tickets' && (
-          <div className="card overflow-hidden p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-gray-50 border-b">
-                  <tr>
-                    {['Ticket #', 'Device', 'Status', 'Received', 'Est. Cost', 'Action'].map((h) => (
-                      <th key={h} className="table-th">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50">
-                  {tickets.map((tkt) => (
-                    <tr key={tkt.id} className="hover:bg-gray-50">
-                      <td className="table-td font-semibold">
-                        <Link to={`/tickets/${tkt.id}`} className="text-brand-700 hover:underline">
-                          {tkt.ticketNumber}
-                        </Link>
-                      </td>
-                      <td className="table-td font-medium text-gray-800">{tkt.deviceName}</td>
-                      <td className="table-td">
-                        <span className={statusBadgeClass(tkt.status)}>{tkt.status}</span>
-                      </td>
-                      <td className="table-td">{formatDate(tkt.receivedDate)}</td>
-                      <td className="table-td">{tkt.estimatedCost ? formatINR(tkt.estimatedCost) : '—'}</td>
-                      <td className="table-td">
-                        <Link to={`/tickets/${tkt.id}`} className="text-xs text-brand-700 hover:underline">
-                          Details →
-                        </Link>
-                      </td>
+          <Card className="overflow-hidden">
+            {tickets.length === 0 ? (
+              <EmptyState message="No repair tickets recorded for this customer." />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr>
+                      <th className="table-th">Ticket #</th>
+                      <th className="table-th">Device</th>
+                      <th className="table-th">Status</th>
+                      <th className="table-th">Received</th>
+                      <th className="table-th text-right">Est. Cost</th>
+                      <th className="table-th text-right">Action</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-              {tickets.length === 0 && <EmptyState message="No repair tickets recorded for this customer." />}
-            </div>
-          </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {tickets.map(tkt => (
+                      <tr key={tkt.id} className="hover:bg-slate-50/70">
+                        <td className="table-td">
+                          <Link
+                            to={`/tickets/${tkt.id}`}
+                            className="font-semibold text-blue-600 hover:underline tabular-nums"
+                          >
+                            {tkt.ticketNumber}
+                          </Link>
+                        </td>
+                        <td className="table-td font-medium text-slate-800">{tkt.deviceName}</td>
+                        <td className="table-td">
+                          <Badge variant={ticketBadgeVariant(tkt.status)} dot>
+                            {tkt.status}
+                          </Badge>
+                        </td>
+                        <td className="table-td text-slate-500 tabular-nums">
+                          {formatDate(tkt.receivedDate)}
+                        </td>
+                        <td className="table-td text-right font-semibold text-slate-900 tabular-nums">
+                          {tkt.estimatedCost ? formatINR(tkt.estimatedCost) : '—'}
+                        </td>
+                        <td className="table-td text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            {tkt.status === 'Ready for Pickup' && (
+                              <Button
+                                size="xs"
+                                variant="success"
+                                onClick={() =>
+                                  navigate('/billing', { state: { ticketId: tkt.id } })
+                                }
+                                leftIcon={<Receipt className="h-3 w-3" />}
+                              >
+                                Convert to Bill
+                              </Button>
+                            )}
+                            <Link
+                              to={`/tickets/${tkt.id}`}
+                              className="text-xs font-medium text-blue-600 hover:underline px-2"
+                            >
+                              Details →
+                            </Link>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
         )}
       </div>
 
-      {/* Edit Customer Modal */}
-      <Modal
+      {/* Edit Customer Drawer */}
+      <Drawer
         open={showEditCustomer}
         onClose={() => setShowEditCustomer(false)}
-        title="Edit Customer"
+        title="Edit Customer Profile"
         size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowEditCustomer(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="cust-detail-edit" loading={savingCustomer}>
+              Save Changes
+            </Button>
+          </>
+        }
       >
-        <form onSubmit={handleCustomerSubmit(onSaveCustomer)} className="space-y-4">
+        <form
+          id="cust-detail-edit"
+          onSubmit={handleCustomerSubmit(onSaveCustomer)}
+          className="space-y-4"
+        >
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Full Name *</label>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Full Name *
+            </label>
             <input className="input" {...regCustomer('fullName', { required: true })} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Phone *</label>
-            <input className="input" type="tel" {...regCustomer('phone', { required: true })} />
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Phone *
+            </label>
+            <input className="input tabular-nums" type="tel" {...regCustomer('phone', { required: true })} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Email
+            </label>
             <input className="input" type="email" {...regCustomer('email')} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Address</label>
-            <textarea rows={2} className="input resize-none" {...regCustomer('address')} />
-          </div>
-          <div className="flex justify-end gap-2 pt-2 border-t">
-            <button type="button" onClick={() => setShowEditCustomer(false)} className="btn-secondary">
-              Cancel
-            </button>
-            <button type="submit" disabled={savingCustomer} className="btn-primary">
-              {savingCustomer ? <Spinner size="sm" /> : 'Save Changes'}
-            </button>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Address
+            </label>
+            <textarea rows={3} className="input resize-none" {...regCustomer('address')} />
           </div>
         </form>
-      </Modal>
+      </Drawer>
 
-      {/* New Ticket Modal */}
-      <Modal
+      {/* New Ticket Drawer */}
+      <Drawer
         open={showNewTicket}
         onClose={() => setShowNewTicket(false)}
-        title={`New Ticket for ${customer.fullName}`}
+        title={`New Ticket — ${customer.fullName}`}
         size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowNewTicket(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="cust-detail-ticket" loading={creatingTicket}>
+              Create Ticket
+            </Button>
+          </>
+        }
       >
-        <form onSubmit={handleTicketSubmit(onCreateTicket)} className="space-y-4">
+        <form
+          id="cust-detail-ticket"
+          onSubmit={handleTicketSubmit(onCreateTicket)}
+          className="space-y-4"
+        >
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Device Name *</label>
-            <input className="input" placeholder="e.g. 1HP Water Pump Motor" {...regTicket('deviceName', { required: true })} />
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Device Name *
+            </label>
+            <input
+              className="input"
+              placeholder="e.g. 1HP Water Pump Motor"
+              {...regTicket('deviceName', { required: true })}
+            />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Reported Issue *</label>
-            <textarea rows={3} className="input resize-none" placeholder="Coil burnt, noise, etc." {...regTicket('reportedIssue', { required: true })} />
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Reported Issue *
+            </label>
+            <textarea
+              rows={3}
+              className="input resize-none"
+              placeholder="Coil burnt, noise, etc."
+              {...regTicket('reportedIssue', { required: true })}
+            />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Estimated Cost (₹)</label>
-              <input type="number" step="0.01" min={0} className="input" {...regTicket('estimatedCost', { valueAsNumber: true })} />
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+                Estimated Cost (₹)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min={0}
+                className="input tabular-nums"
+                {...regTicket('estimatedCost', { valueAsNumber: true })}
+              />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Expected Delivery</label>
-              <input type="date" className="input" {...regTicket('expectedDeliveryDate')} />
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+                Expected Delivery
+              </label>
+              <input type="date" className="input tabular-nums" {...regTicket('expectedDeliveryDate')} />
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Notes
+            </label>
             <textarea rows={2} className="input resize-none" {...regTicket('notes')} />
           </div>
-          <div className="flex justify-end gap-2 pt-2 border-t">
-            <button type="button" onClick={() => setShowNewTicket(false)} className="btn-secondary">
-              Cancel
-            </button>
-            <button type="submit" disabled={creatingTicket} className="btn-primary">
-              {creatingTicket ? <Spinner size="sm" /> : 'Create Ticket'}
-            </button>
-          </div>
         </form>
-      </Modal>
+      </Drawer>
+
+      <InvoicePreviewModal
+        invoiceId={previewInvoiceId}
+        open={previewInvoiceId !== null}
+        onClose={() => setPreviewInvoiceId(null)}
+      />
+
+      <RecordInvoicePaymentModal
+        invoiceId={payInvoice?.id ?? null}
+        invoiceNumber={payInvoice?.invoiceNumber}
+        grandTotal={payInvoice?.grandTotal ?? 0}
+        paidAmount={payInvoice?.paidAmount ?? 0}
+        balanceDue={payInvoice?.balanceDue ?? 0}
+        open={payInvoice !== null}
+        onClose={() => setPayInvoice(null)}
+        onSuccess={loadData}
+      />
     </div>
   )
 }
+
 export default CustomerDetailPage

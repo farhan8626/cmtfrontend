@@ -28,6 +28,7 @@ export interface CustomerDto {
 }
 export interface CustomerDetailDto extends CustomerDto {
   totalInvoices: number; totalSpent: number; totalTickets: number;
+  outstandingCredit?: number;
 }
 export interface CreateCustomerRequest { fullName: string; phone: string; email?: string; address?: string; }
 export interface UpdateCustomerRequest extends CreateCustomerRequest {}
@@ -98,12 +99,14 @@ export interface CreateInvoiceRequest {
   customerId: number; ticketId?: number;
   invoiceDate: string; subTotal: number;
   discount: number; grandTotal: number;
+  paidAmount?: number;
   paymentStatus: string; paymentMethod?: string;
   notes?: string; items: InvoiceItemRequest[];
 }
 export interface InvoiceSummaryDto {
   id: number; invoiceNumber: string; invoiceDate: string;
   customerName: string; grandTotal: number;
+  paidAmount: number; balanceDue: number;
   paymentStatus: string; paymentMethod?: string;
   ticketId?: number; ticketNumber?: string;
 }
@@ -112,10 +115,71 @@ export interface InvoiceDto extends InvoiceSummaryDto {
   customerEmail?: string; customerAddress?: string;
   subTotal: number; discount: number; notes?: string;
   createdByUserId: number; createdByName: string;
-  createdAt: string; items: InvoiceItemDto[];
+  createdAt: string; creditLedgerId?: number;
+  items: InvoiceItemDto[];
 }
 export interface CreateInvoiceResult { newInvoiceId: number; newInvoiceNumber: string; }
 export interface UpdatePaymentRequest { paymentStatus: string; paymentMethod?: string; }
+export interface RecordInvoicePaymentRequest {
+  amount: number; paymentDate?: string; paymentMethod: string; notes?: string;
+}
+
+// ---- Borrow & Lend (Credit Ledger & Partial Payments) ----
+export type CreditEntryType = 'Lend' | 'Borrow';
+export type CreditStatus = 'Open' | 'Partial' | 'Settled';
+
+export interface CreditPaymentDto {
+  id: number; creditLedgerId: number; amount: number;
+  paymentDate: string; paymentMethod: string; notes?: string;
+  recordedByUserId: number; recordedByName: string; createdAt: string;
+}
+
+export interface CreditLedgerDto {
+  id: number; ledgerNumber: string; entryType: CreditEntryType;
+  partyName: string; partyPhone?: string;
+  customerId?: number; invoiceId?: number; invoiceNumber?: string;
+  title: string; totalAmount: number; paidAmount: number; remainingBalance: number;
+  status: CreditStatus; transactionDate: string; dueDate?: string;
+  notes?: string; createdByName: string; createdAt: string; paymentCount: number;
+}
+
+export interface CreditLedgerDetailDto extends Omit<CreditLedgerDto, 'paymentCount'> {
+  payments: CreditPaymentDto[];
+}
+
+export interface CreditSummaryDto {
+  totalLendOutstanding: number;
+  totalBorrowOutstanding: number;
+  netBalance: number;
+  openLendCount: number;
+  openBorrowCount: number;
+}
+
+export interface CreditLedgerListResponse {
+  summary: CreditSummaryDto;
+  items: CreditLedgerDto[];
+}
+
+export interface CreateCreditLedgerRequest {
+  entryType: CreditEntryType;
+  partyName: string;
+  partyPhone?: string;
+  customerId?: number;
+  title: string;
+  totalAmount: number;
+  initialPaidAmount: number;
+  paymentMethod?: string;
+  transactionDate?: string;
+  dueDate?: string;
+  notes?: string;
+}
+
+export interface RecordCreditPaymentRequest {
+  amount: number;
+  paymentDate?: string;
+  paymentMethod: string;
+  notes?: string;
+}
 
 // ---- Dashboard ----
 export interface DashboardKpiDto {

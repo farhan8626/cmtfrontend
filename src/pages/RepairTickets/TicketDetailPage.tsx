@@ -1,44 +1,68 @@
 // ============================================================
 //  src/pages/RepairTickets/TicketDetailPage.tsx
-//  Detailed ticket tracking, status pipeline, and actions
+//  Detailed repair ticket workflow pipeline & actions
 // ============================================================
 import { useEffect, useState, useCallback } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { ticketsApi } from '../../api'
-import type { TicketDto, TicketStatus, UpdateTicketRequest } from '../../types'
-import { formatDate, formatINR, statusBadgeClass } from '../../utils/format'
-import { PageLoader, Spinner } from '../../components/common/Spinner'
-import { Modal } from '../../components/common/Modal'
 import { useForm } from 'react-hook-form'
 import toast from 'react-hot-toast'
 import {
-  ArrowLeftIcon, WrenchScrewdriverIcon, CheckCircleIcon,
-  ClockIcon, UserIcon, DevicePhoneMobileIcon, PencilSquareIcon,
-  DocumentCheckIcon,
-} from '@heroicons/react/24/outline'
+  ArrowLeft,
+  Wrench,
+  CheckCircle2,
+  Clock,
+  User,
+  Smartphone,
+  Pencil,
+  Receipt,
+  Phone,
+  Check,
+} from 'lucide-react'
+import { ticketsApi } from '../../api'
+import type { TicketDto, TicketStatus, UpdateTicketRequest } from '../../types'
+import { formatDate, formatINR, ticketBadgeVariant } from '../../utils/format'
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardContent,
+  Badge,
+  Button,
+  Drawer,
+  Skeleton,
+} from '../../components/ui'
 
 const PIPELINE_STATUSES: TicketStatus[] = [
-  'Received', 'In Repair', 'Waiting for Parts', 'Ready for Pickup', 'Billed'
+  'Received',
+  'In Repair',
+  'Waiting for Parts',
+  'Ready for Pickup',
+  'Billed',
 ]
 
 const STATUS_OPTIONS: TicketStatus[] = [
-  'Received', 'In Repair', 'Waiting for Parts', 'Ready for Pickup', 'Cancelled'
+  'Received',
+  'In Repair',
+  'Waiting for Parts',
+  'Ready for Pickup',
+  'Cancelled',
 ]
 
 export function TicketDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const ticketId = parseInt(id ?? '0')
+  const ticketId = parseInt(id ?? '0', 10)
 
   const [ticket, setTicket] = useState<TicketDto | null>(null)
   const [loading, setLoading] = useState(true)
   const [updatingStatus, setUpdatingStatus] = useState(false)
-  const [showEditModal, setShowEditModal] = useState(false)
+  const [showEditDrawer, setShowEditDrawer] = useState(false)
 
   const loadTicket = useCallback(() => {
     if (!ticketId) return
     setLoading(true)
-    ticketsApi.getById(ticketId)
+    ticketsApi
+      .getById(ticketId)
       .then(setTicket)
       .catch(() => toast.error('Failed to load repair ticket.'))
       .finally(() => setLoading(false))
@@ -62,7 +86,6 @@ export function TicketDetailPage() {
     }
   }
 
-  // Edit Ticket Modal
   const { register, handleSubmit, reset } = useForm<UpdateTicketRequest>()
   const [saving, setSaving] = useState(false)
 
@@ -72,7 +95,9 @@ export function TicketDetailPage() {
         deviceName: ticket.deviceName,
         reportedIssue: ticket.reportedIssue,
         estimatedCost: ticket.estimatedCost,
-        expectedDeliveryDate: ticket.expectedDeliveryDate ? ticket.expectedDeliveryDate.slice(0, 10) : '',
+        expectedDeliveryDate: ticket.expectedDeliveryDate
+          ? ticket.expectedDeliveryDate.slice(0, 10)
+          : '',
         notes: ticket.notes || '',
       })
     }
@@ -82,9 +107,16 @@ export function TicketDetailPage() {
     if (!ticket) return
     setSaving(true)
     try {
-      await ticketsApi.update(ticket.id, data)
+      await ticketsApi.update(ticket.id, {
+        ...data,
+        estimatedCost:
+          typeof data.estimatedCost === 'number' && Number.isFinite(data.estimatedCost)
+            ? data.estimatedCost
+            : undefined,
+        expectedDeliveryDate: data.expectedDeliveryDate || undefined,
+      })
       toast.success('Ticket details updated.')
-      setShowEditModal(false)
+      setShowEditDrawer(false)
       loadTicket()
     } catch (e: any) {
       toast.error(e?.response?.data?.message ?? 'Failed to update ticket.')
@@ -93,62 +125,83 @@ export function TicketDetailPage() {
     }
   }
 
-  if (loading) return <PageLoader />
+  if (loading) {
+    return (
+      <div className="max-w-5xl mx-auto space-y-5">
+        <Skeleton className="h-12 w-64" />
+        <Skeleton className="h-36 w-full rounded-xl" />
+        <div className="grid md:grid-cols-3 gap-6">
+          <Skeleton className="md:col-span-2 h-64 rounded-xl" />
+          <Skeleton className="h-64 rounded-xl" />
+        </div>
+      </div>
+    )
+  }
+
   if (!ticket) {
     return (
-      <div className="card text-center py-12 space-y-3">
-        <p className="text-gray-500">Ticket not found.</p>
-        <Link to="/tickets" className="btn-secondary text-xs">
-          <ArrowLeftIcon className="h-4 w-4" /> Back to Tickets
+      <Card className="max-w-xl mx-auto p-10 text-center space-y-3">
+        <p className="text-sm text-slate-500">Ticket not found.</p>
+        <Link to="/tickets" className="btn-secondary inline-flex">
+          <ArrowLeft className="h-4 w-4" /> Back to Tickets
         </Link>
-      </div>
+      </Card>
     )
   }
 
   const currentIdx = PIPELINE_STATUSES.indexOf(ticket.status as TicketStatus)
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      {/* Top Header */}
+    <div className="max-w-5xl mx-auto space-y-6">
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <Link to="/tickets" className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline mb-1">
-            <ArrowLeftIcon className="h-3.5 w-3.5" /> All Tickets
+          <Link
+            to="/tickets"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-blue-600 mb-1"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> Back to Repair Tickets
           </Link>
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold text-gray-900">{ticket.ticketNumber}</h1>
-            <span className={statusBadgeClass(ticket.status)}>{ticket.status}</span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-bold text-slate-900 tabular-nums">
+              {ticket.ticketNumber}
+            </h1>
+            <Badge variant={ticketBadgeVariant(ticket.status)} dot>
+              {ticket.status}
+            </Badge>
           </div>
-          <p className="text-xs text-gray-400 mt-0.5">
-            Received on {formatDate(ticket.receivedDate)} · Created by {ticket.createdByName}
+          <p className="text-xs text-slate-500 mt-1">
+            Received on <span className="tabular-nums">{formatDate(ticket.receivedDate)}</span> · Logged by{' '}
+            {ticket.createdByName}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {ticket.status !== 'Billed' && ticket.status !== 'Cancelled' && (
-            <button
-              onClick={() => setShowEditModal(true)}
-              className="btn-secondary text-xs px-3 py-2"
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setShowEditDrawer(true)}
+              leftIcon={<Pencil className="h-3.5 w-3.5" />}
             >
-              <PencilSquareIcon className="h-4 w-4" /> Edit Details
-            </button>
+              Edit Details
+            </Button>
           )}
 
           {ticket.status === 'Ready for Pickup' && (
-            <button
+            <Button
+              variant="success"
+              size="sm"
               onClick={() => navigate('/billing', { state: { ticketId: ticket.id } })}
-              className="btn-primary bg-green-600 hover:bg-green-700 text-xs px-3 py-2"
+              leftIcon={<Receipt className="h-4 w-4" />}
             >
-              <DocumentCheckIcon className="h-4 w-4" /> Convert to Bill →
-            </button>
+              Convert to Bill
+            </Button>
           )}
 
           {ticket.status === 'Billed' && ticket.invoiceId && (
-            <Link
-              to={`/invoices/${ticket.invoiceId}`}
-              className="btn-primary text-xs px-3 py-2"
-            >
-              View Invoice ({ticket.invoiceNumber}) →
+            <Link to={`/invoices/${ticket.invoiceId}`} className="btn-primary">
+              View Invoice ({ticket.invoiceNumber})
             </Link>
           )}
         </div>
@@ -156,226 +209,278 @@ export function TicketDetailPage() {
 
       {/* Visual Status Pipeline */}
       {ticket.status !== 'Cancelled' && (
-        <div className="card p-5">
-          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-4">Repair Workflow Progress</h2>
-          <div className="relative">
-            <div className="overflow-hidden h-2 mb-4 text-xs flex rounded bg-gray-100">
-              <div
-                style={{ width: `${Math.max(10, ((currentIdx + 1) / PIPELINE_STATUSES.length) * 100)}%` }}
-                className="shadow-none flex flex-col text-center whitespace-nowrap text-white justify-center bg-brand-600 transition-all duration-500"
-              />
+        <Card>
+          <CardContent className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Repair Workflow Stage
+              </p>
+              {ticket.status !== 'Billed' && (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-slate-500">Quick Status:</span>
+                  <select
+                    disabled={updatingStatus}
+                    value={ticket.status}
+                    onChange={e => handleStatusChange(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 disabled:opacity-50 cursor-pointer"
+                  >
+                    {STATUS_OPTIONS.map(s => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
-            <div className="grid grid-cols-5 text-center text-xs">
-              {PIPELINE_STATUSES.map((step, idx) => {
-                const isPassed = currentIdx >= idx
-                const isCurrent = currentIdx === idx
-                return (
-                  <div key={step} className="flex flex-col items-center">
-                    <div
-                      className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold mb-1 transition-colors ${
-                        isCurrent
-                          ? 'bg-brand-600 text-white ring-4 ring-brand-100'
-                          : isPassed
-                          ? 'bg-green-500 text-white'
-                          : 'bg-gray-200 text-gray-500'
-                      }`}
-                    >
-                      {isPassed ? '✓' : idx + 1}
-                    </div>
-                    <span className={`text-[11px] font-medium ${isCurrent ? 'text-brand-700 font-semibold' : 'text-gray-500'}`}>
-                      {step}
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
 
-          {/* Quick status update control */}
-          {ticket.status !== 'Billed' && (
-            <div className="mt-5 pt-4 border-t border-gray-100 flex items-center justify-between">
-              <span className="text-xs text-gray-500">Change Status:</span>
-              <div className="flex items-center gap-2">
-                <select
-                  disabled={updatingStatus}
-                  value={ticket.status}
-                  onChange={(e) => handleStatusChange(e.target.value)}
-                  className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs focus:ring-2 focus:ring-brand-500 disabled:opacity-50"
-                >
-                  {STATUS_OPTIONS.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-                {updatingStatus && <Spinner size="sm" />}
+            <div className="relative pt-1">
+              <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden mb-4">
+                <div
+                  style={{
+                    width: `${Math.max(10, ((currentIdx + 1) / PIPELINE_STATUSES.length) * 100)}%`,
+                  }}
+                  className="h-full bg-blue-600 transition-all duration-500 rounded-full"
+                />
+              </div>
+
+              <div className="grid grid-cols-5 gap-1 text-center">
+                {PIPELINE_STATUSES.map((step, idx) => {
+                  const isPassed = currentIdx > idx
+                  const isCurrent = currentIdx === idx
+                  return (
+                    <div key={step} className="flex flex-col items-center">
+                      <div
+                        className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold mb-1.5 transition-colors ${
+                          isCurrent
+                            ? 'bg-blue-600 text-white ring-4 ring-blue-100'
+                            : isPassed
+                            ? 'bg-emerald-500 text-white'
+                            : 'bg-slate-200 text-slate-500'
+                        }`}
+                      >
+                        {isPassed || isCurrent ? <Check className="h-3.5 w-3.5" /> : idx + 1}
+                      </div>
+                      <span
+                        className={`text-[10px] sm:text-xs leading-tight ${
+                          isCurrent
+                            ? 'text-blue-700 font-semibold'
+                            : isPassed
+                            ? 'text-slate-700 font-medium'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {step}
+                      </span>
+                    </div>
+                  )
+                })}
               </div>
             </div>
-          )}
-        </div>
+          </CardContent>
+        </Card>
       )}
 
       {/* Details Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* Device & Issue (2 cols) */}
         <div className="md:col-span-2 space-y-6">
-          <div className="card space-y-4">
-            <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
-              <DevicePhoneMobileIcon className="h-5 w-5 text-brand-600" />
-              <h2 className="font-semibold text-gray-900">Device & Fault Information</h2>
-            </div>
-
-            <div>
-              <p className="text-xs text-gray-500">Device Name / Model</p>
-              <p className="text-base font-medium text-gray-900 mt-0.5">{ticket.deviceName}</p>
-            </div>
-
-            <div>
-              <p className="text-xs text-gray-500">Reported Issue</p>
-              <div className="mt-1 p-3 bg-red-50/50 rounded-lg border border-red-100 text-sm text-gray-800 whitespace-pre-wrap">
-                {ticket.reportedIssue}
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <Smartphone className="h-4 w-4 text-blue-600" />
+                <CardTitle>Device &amp; Fault Details</CardTitle>
               </div>
-            </div>
-
-            {ticket.notes && (
+            </CardHeader>
+            <CardContent className="space-y-4">
               <div>
-                <p className="text-xs text-gray-500">Technician / Shop Notes</p>
-                <div className="mt-1 p-3 bg-gray-50 rounded-lg text-sm text-gray-700 whitespace-pre-wrap">
-                  {ticket.notes}
+                <p className="text-xs font-medium text-slate-500">Device Name / Model</p>
+                <p className="text-base font-semibold text-slate-900 mt-0.5">{ticket.deviceName}</p>
+              </div>
+
+              <div>
+                <p className="text-xs font-medium text-slate-500">Reported Issue</p>
+                <div className="mt-1.5 rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 text-sm text-slate-800 whitespace-pre-wrap">
+                  {ticket.reportedIssue}
                 </div>
               </div>
-            )}
-          </div>
 
-          {/* Delivery & Timeline */}
-          <div className="card space-y-3">
-            <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
-              <ClockIcon className="h-5 w-5 text-brand-600" />
-              <h2 className="font-semibold text-gray-900">Timeline & Dates</h2>
-            </div>
+              {ticket.notes && (
+                <div>
+                  <p className="text-xs font-medium text-slate-500">Technician Notes</p>
+                  <div className="mt-1.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm text-slate-700 whitespace-pre-wrap">
+                    {ticket.notes}
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
-            <div className="grid grid-cols-3 gap-4 text-sm">
-              <div>
-                <p className="text-xs text-gray-500">Received Date</p>
-                <p className="font-medium text-gray-800 mt-0.5">{formatDate(ticket.receivedDate)}</p>
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-blue-600" />
+                <CardTitle>Timeline</CardTitle>
               </div>
-              <div>
-                <p className="text-xs text-gray-500">Expected Delivery</p>
-                <p className="font-medium text-gray-800 mt-0.5">
-                  {ticket.expectedDeliveryDate ? formatDate(ticket.expectedDeliveryDate) : 'Not specified'}
-                </p>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+                <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+                  <p className="text-xs text-slate-500">Received Date</p>
+                  <p className="font-semibold text-slate-900 mt-1 tabular-nums">
+                    {formatDate(ticket.receivedDate)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+                  <p className="text-xs text-slate-500">Expected Delivery</p>
+                  <p className="font-semibold text-slate-900 mt-1 tabular-nums">
+                    {ticket.expectedDeliveryDate
+                      ? formatDate(ticket.expectedDeliveryDate)
+                      : 'Not specified'}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+                  <p className="text-xs text-slate-500">Completed Date</p>
+                  <p className="font-semibold text-slate-900 mt-1 tabular-nums">
+                    {ticket.completedDate ? formatDate(ticket.completedDate) : 'Pending'}
+                  </p>
+                </div>
               </div>
-              <div>
-                <p className="text-xs text-gray-500">Completed Date</p>
-                <p className="font-medium text-gray-800 mt-0.5">
-                  {ticket.completedDate ? formatDate(ticket.completedDate) : 'Pending'}
-                </p>
-              </div>
-            </div>
-          </div>
+            </CardContent>
+          </Card>
         </div>
 
-        {/* Sidebar info (1 col) */}
+        {/* Sidebar */}
         <div className="space-y-6">
-          {/* Customer Card */}
-          <div className="card space-y-3">
-            <div className="flex items-center gap-2 pb-2 border-b border-gray-100">
-              <UserIcon className="h-5 w-5 text-brand-600" />
-              <h2 className="font-semibold text-gray-900">Customer Details</h2>
-            </div>
-            <div>
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <User className="h-4 w-4 text-blue-600" />
+                <CardTitle>Customer</CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div>
+                <Link
+                  to={`/customers/${ticket.customerId}`}
+                  className="text-base font-bold text-blue-600 hover:underline"
+                >
+                  {ticket.customerName}
+                </Link>
+                <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-slate-600 tabular-nums block">
+                  <Phone className="h-3.5 w-3.5 text-slate-400" />
+                  {ticket.customerPhone}
+                </p>
+              </div>
               <Link
                 to={`/customers/${ticket.customerId}`}
-                className="font-bold text-brand-700 hover:underline text-base"
+                className="inline-flex text-xs font-semibold text-blue-600 hover:underline"
               >
-                {ticket.customerName}
+                View Purchase &amp; Ticket History →
               </Link>
-              <p className="text-sm text-gray-600 mt-0.5">📞 {ticket.customerPhone}</p>
-            </div>
-            <Link
-              to={`/customers/${ticket.customerId}`}
-              className="text-xs text-brand-600 hover:underline inline-block pt-1"
-            >
-              View Customer History →
-            </Link>
-          </div>
+            </CardContent>
+          </Card>
 
-          {/* Financial summary */}
-          <div className="card space-y-3">
-            <div className="flex items-center gap-2 pb-2 border-b border-gray-100">
-              <WrenchScrewdriverIcon className="h-5 w-5 text-brand-600" />
-              <h2 className="font-semibold text-gray-900">Repair Estimate</h2>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500">Estimated Cost</p>
-              <p className="text-2xl font-bold text-gray-900 mt-0.5">
-                {ticket.estimatedCost ? formatINR(ticket.estimatedCost) : '₹0.00'}
-              </p>
-              <p className="text-xs text-gray-400 mt-1">Non-GST estimated repair & labor charges</p>
-            </div>
-
-            {ticket.status === 'Billed' && ticket.invoiceNumber && (
-              <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-xs space-y-1">
-                <div className="flex items-center gap-1 font-semibold text-green-800">
-                  <CheckCircleIcon className="h-4 w-4" /> Billed Successfully
-                </div>
-                <p className="text-green-700">Invoice: {ticket.invoiceNumber}</p>
-                <Link to={`/invoices/${ticket.invoiceId}`} className="text-brand-700 underline font-medium block">
-                  Open Invoice Bill
-                </Link>
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <Wrench className="h-4 w-4 text-blue-600" />
+                <CardTitle>Repair Estimate</CardTitle>
               </div>
-            )}
-          </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div>
+                <p className="text-xs text-slate-500">Estimated Cost</p>
+                <p className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+                  {ticket.estimatedCost ? formatINR(ticket.estimatedCost) : '₹0.00'}
+                </p>
+                <p className="text-xs text-slate-400 mt-1">
+                  Non-GST estimated repair &amp; labor charge
+                </p>
+              </div>
+
+              {ticket.status === 'Billed' && ticket.invoiceNumber && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs space-y-1.5">
+                  <div className="flex items-center gap-1.5 font-semibold text-emerald-800">
+                    <CheckCircle2 className="h-4 w-4" /> Billed Successfully
+                  </div>
+                  <p className="text-emerald-700 tabular-nums">Invoice: {ticket.invoiceNumber}</p>
+                  <Link
+                    to={`/invoices/${ticket.invoiceId}`}
+                    className="inline-block font-semibold text-blue-600 hover:underline"
+                  >
+                    Open Invoice Bill →
+                  </Link>
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </div>
       </div>
 
-      {/* Edit Ticket Modal */}
-      <Modal
-        open={showEditModal}
-        onClose={() => setShowEditModal(false)}
-        title={`Edit Ticket – ${ticket.ticketNumber}`}
+      {/* Edit Ticket Drawer */}
+      <Drawer
+        open={showEditDrawer}
+        onClose={() => setShowEditDrawer(false)}
+        title={`Edit ${ticket.ticketNumber}`}
         size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowEditDrawer(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="ticket-detail-edit" loading={saving}>
+              Save Changes
+            </Button>
+          </>
+        }
       >
-        <form onSubmit={handleSubmit(onSaveEdit)} className="space-y-4">
+        <form id="ticket-detail-edit" onSubmit={handleSubmit(onSaveEdit)} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Device Name *</label>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Device Name *
+            </label>
             <input className="input" {...register('deviceName', { required: true })} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Reported Issue *</label>
-            <textarea rows={3} className="input resize-none" {...register('reportedIssue', { required: true })} />
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Reported Issue *
+            </label>
+            <textarea
+              rows={3}
+              className="input resize-none"
+              {...register('reportedIssue', { required: true })}
+            />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Estimated Cost (₹)</label>
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+                Estimated Cost (₹)
+              </label>
               <input
                 type="number"
                 step="0.01"
                 min={0}
-                className="input"
+                className="input tabular-nums"
                 {...register('estimatedCost', { valueAsNumber: true })}
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Expected Delivery</label>
-              <input type="date" className="input" {...register('expectedDeliveryDate')} />
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+                Expected Delivery
+              </label>
+              <input type="date" className="input tabular-nums" {...register('expectedDeliveryDate')} />
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Notes
+            </label>
             <textarea rows={2} className="input resize-none" {...register('notes')} />
           </div>
-          <div className="flex justify-end gap-2 pt-2 border-t">
-            <button type="button" onClick={() => setShowEditModal(false)} className="btn-secondary">
-              Cancel
-            </button>
-            <button type="submit" disabled={saving} className="btn-primary">
-              {saving ? <Spinner size="sm" /> : 'Save Changes'}
-            </button>
-          </div>
         </form>
-      </Modal>
+      </Drawer>
     </div>
   )
 }
+
 export default TicketDetailPage

@@ -1,6 +1,7 @@
 // ============================================================
 //  src/utils/format.ts  –  INR currency, dates, status badges
 // ============================================================
+import type { BadgeVariant } from '../components/ui/Badge'
 
 /** Format a number as Indian Rupees: ₹1,250.00 */
 export function formatINR(amount: number): string {
@@ -23,7 +24,7 @@ export function formatDate(dateStr?: string): string {
 export function statusBadgeClass(status: string): string {
   const map: Record<string, string> = {
     'Received':          'badge-blue',
-    'In Repair':         'badge-yellow',
+    'In Repair':         'badge-blue',
     'Waiting for Parts': 'badge-yellow',
     'Ready for Pickup':  'badge-green',
     'Billed':            'badge-gray',
@@ -40,4 +41,27 @@ export function paymentBadgeClass(status: string): string {
     'Partial': 'badge-yellow',
   }
   return map[status] ?? 'badge-gray'
+}
+
+/** Ticket status → semantic <Badge /> variant */
+export function ticketBadgeVariant(status: string): BadgeVariant {
+  const map: Record<string, BadgeVariant> = {
+    'Received':          'info',
+    'In Repair':         'info',
+    'Waiting for Parts': 'warning',
+    'Ready for Pickup':  'success',
+    'Billed':            'neutral',
+    'Cancelled':         'danger',
+  }
+  return map[status] ?? 'neutral'
+}
+
+/** Payment status → semantic <Badge /> variant */
+export function paymentBadgeVariant(status: string): BadgeVariant {
+  const map: Record<string, BadgeVariant> = {
+    'Paid':    'success',
+    'Pending': 'danger',
+    'Partial': 'warning',
+  }
+  return map[status] ?? 'neutral'
 }
